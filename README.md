@@ -31,31 +31,33 @@
 ### 1. eBPF 透明入站
 
 #### 基础透明入站（最小配置）
-只需在 `listeners` 中添加 `type: ebpf` 监听。下联设备无需配置代理或安装证书，连上即可接管：
+像 `tun` 一样使用顶层 `ebpf:` 配置块即可，不需要 `listeners` / `type: ebpf`。下联设备无需配置代理或安装证书，连上即可接管：
 
 ```yaml
 # 方式 A：mihomo 原生写法
-listeners:
-  - name: ebpf-in
-    type: ebpf
-    mode: hybrid              # local: 仅本机; shared: 仅下联; hybrid: 二者均接管
-    dns-mode: hijack          # 劫持 53 端口 DNS 到核心
-    shared:
-      interface: [br0]        # 替换为下联网卡名（热点填 wlan0，桥接填 br0）
+ebpf:
+  enable: true                # 启用/停用整个 eBPF 入站（与 tun.enable 一致）
+  mode: hybrid                # local: 仅本机; shared: 仅下联; hybrid: 二者均接管
+  dns-mode: hijack            # 劫持 53 端口 DNS 到核心
+  shared:
+    interface: [br0]          # 替换为下联网卡名（热点填 wlan0，桥接填 br0）
 
 # 方式 B：sing-box 风格写法（效果相同，二选一）
-listeners:
-  - name: ebpf-in
-    type: ebpf
-    local:
-      enable: true
-    shared:
-      enable: true
-      interface: [br0]
+ebpf:
+  enable: true                # 设为 false 即可停用整个 eBPF 入站，无需删除配置
+  local:
+    enable: true
+  shared:
+    enable: true
+    interface: [br0]
 
 tun:
   enable: false               # 纯 eBPF 环境建议关闭 TUN
 ```
+
+> 顶层 `enable: true/false` 用于启用或停用整个 eBPF 入站，与 `tun.enable` 一致；设为 `false` 时配置被保留但不会创建任何入站。它与角色内的 `local.enable` / `shared.enable`（控制本机 / 下联各自是否接管）是两个不同层级的开关。
+>
+> 旧的 `listeners: - type: ebpf` 写法仍然兼容；但不要与顶层 `ebpf:` 同时使用，否则配置会被拒绝。
 
 #### 国内 IP 内核直接放行
 通过 `bypass-rule-set` 关联 IP 规则集，命中目标直接在 Linux 内核层直连放行，不再进入 mihomo 核心进程：
@@ -70,28 +72,24 @@ rule-providers:
     path: ./rule_provider/cn-ip.mrs
     url: "https://github.com/MetaCubeX/meta-rules-dat/raw/meta/geo/geoip/cn.mrs"
 
-listeners:
-  - name: ebpf-in
-    type: ebpf
-    mode: hybrid
-    bypass-rule-set: [CN-IP]  # 顶层配置对 local 与 shared 均生效
-    shared:
-      interface: [br0]
+ebpf:
+  mode: hybrid
+  bypass-rule-set: [CN-IP]    # 顶层配置对 local 与 shared 均生效
+  shared:
+    interface: [br0]
 ```
 
 > **分角色独立直连**：
 > - 顶层 `bypass-rule-set` 会作用于所有角色。
 > - 若希望本机与下联采取不同策略（例如本机国内直连、随身 WiFi 下联设备全走代理），可在角色内单独配置：
 >   ```yaml
->   listeners:
->     - name: ebpf-in
->       type: ebpf
->       local:
->         enable: true
->         bypass-rule-set: [CN-IP]   # 仅本机直连放行 CN-IP
->       shared:
->         enable: true
->         interface: [wlan0]         # 下联设备全部接管代理
+>   ebpf:
+>     local:
+>       enable: true
+>       bypass-rule-set: [CN-IP]   # 仅本机直连放行 CN-IP
+>     shared:
+>       enable: true
+>       interface: [wlan0]         # 下联设备全部接管代理
 >   ```
 
 #### 与 TUN 模式共存
@@ -103,44 +101,44 @@ listeners:
 #### eBPF 常用参数说明
 
 ```yaml
-listeners:
-  - name: ebpf-in
-    type: ebpf
-    # 模式选择：使用 mode: hybrid 或在 local/shared 内设置 enable: true
-    mode: hybrid                      # [local | shared | hybrid]，默认 local
-    network: [tcp, udp]               # 接管协议
-    udp-timeout: 300                  # UDP 会话保持超时（秒），默认 300
-    bypass-rule-set: [CN-IP]          # 内核直连 IP 规则集（全局生效，需 behavior: ipcidr）
-    bypass-tun-direct: true           # TUN 共存时 bypass 目标是否直接直连
-    fakeip-icmp: off                  # 是否在内核回显 fake-ip 的 ICMP（off/reply）
+ebpf:
+  enable: true                    # 顶层总开关：启用/停用整个 eBPF 入站（默认 true；设为 false 不创建入站）
+  # 模式选择：使用 mode: hybrid 或在 local/shared 内设置 enable: true
+  # 两者同时出现时，enable 必须与 mode 一致；不一致会明确报错。
+  mode: hybrid                      # [local | shared | hybrid]，默认 local
+  network: [tcp, udp]               # 接管协议
+  udp-timeout: 300                  # UDP 会话保持超时（秒），默认 300
+  bypass-rule-set: [CN-IP]          # 内核直连 IP 规则集（全局生效，需 behavior: ipcidr）
+  bypass-tun-direct: true           # TUN 共存时 bypass 目标是否直接直连
+  fakeip-icmp: off                  # 是否在内核回显 fake-ip 的 ICMP（off/reply）
 
-    # 本机进程接管配置
-    local:
-      enable: true                    # 启用本机接管（与 mode 二选一）
-      bypass-rule-set: []             # 仅对本机生效的额外直连规则集
-      data-plane: cgroup              # 数据面：cgroup（默认，兼容性广）或 tc
-      dns-mode: hijack                # [hijack | respect_policy | off]，推荐 hijack
-      ipv6: true                      # 是否接管本机 IPv6
-      bypass-private-address: true    # 是否放行私网地址（默认 true）
-      include-uid: [0, 1000]          # 仅接管指定 UID（可选）
-      exclude-uid: [1052]             # 排除指定 UID（可选）
-      bypass-port: [22]               # 本机直连端口
+  # 本机进程接管配置
+  local:
+    enable: true                    # 启用本机接管（与 mode 二选一，也可与一致的 mode 同时写）
+    bypass-rule-set: []             # 仅对本机生效的额外直连规则集
+    data-plane: cgroup              # 数据面：cgroup（默认，兼容性广）或 tc
+    dns-mode: hijack                # [hijack | respect_policy | off]，推荐 hijack
+    ipv6: true                      # 是否接管本机 IPv6
+    bypass-private-address: true    # 是否放行私网地址（默认 true）
+    include-uid: [0, 1000]          # 仅接管指定 UID（可选）
+    exclude-uid: [1052]             # 排除指定 UID（可选）
+    bypass-port: [22]               # 本机直连端口
 
-    # 下联转发接管配置（旁路由 / 热点网关）
-    shared:
-      enable: true                    # 启用下联接管（与 mode 二选一）
-      interface: [br0]                # 下联网卡名（必填，可填多张网卡）
-      allow-default-upstream: false    # 单臂旁路由（下联=默认上游同一张网卡）设为 true 强制接管
-      bypass-rule-set: []             # 仅对下联生效的额外直连规则集
-      data-plane: packet_rewrite      # 数据面：packet_rewrite（默认）或 socket_assign
-      dns-mode: hijack
-      ipv6: true
-      bypass-private-address: false   # 旁路由通常设为 false 以便统计下联互访
-      include-source-cidr: []         # 仅接管特定下联来源网段（默认全部）
-      exclude-source-cidr: []         # 排除特定来源网段
-      include-mac-address: []         # 按 MAC 过滤客户端（优先级高于 CIDR）
-      exclude-mac-address: []
-      bypass-port: []                 # 下联直连端口
+  # 下联转发接管配置（旁路由 / 热点网关）
+  shared:
+    enable: true                    # 启用下联接管（与 mode 二选一，也可与一致的 mode 同时写）
+    interface: [br0]                # 下联网卡名（必填，可填多张网卡）
+    allow-default-upstream: false    # 单臂旁路由（下联=默认上游同一张网卡）设为 true 强制接管
+    bypass-rule-set: []             # 仅对下联生效的额外直连规则集
+    data-plane: packet_rewrite      # 数据面：packet_rewrite（默认）或 socket_assign
+    dns-mode: hijack
+    ipv6: true
+    bypass-private-address: false   # 旁路由通常设为 false 以便统计下联互访
+    include-source-cidr: []         # 仅接管特定下联来源网段（默认全部）
+    exclude-source-cidr: []         # 排除特定来源网段
+    include-mac-address: []         # 按 MAC 过滤客户端（优先级高于 CIDR）
+    exclude-mac-address: []
+    bypass-port: []                 # 下联直连端口
 ```
 
 #### eBPF 关键注意事项
@@ -304,15 +302,13 @@ rule-providers:
     path: ./rule_provider/ads.mrs
     url: "https://raw.githubusercontent.com/TG-Twilight/AWAvenue-Ads-Rule/main/Filters/AWAvenue-Ads-Rule-Clash.mrs"
 
-listeners:
-  - name: ebpf-in
-    type: ebpf
-    mode: hybrid
-    dns-mode: hijack
-    bypass-rule-set: [CN-IP]      # 国内 IP 直连不进核心
-    bypass-private-address: false # 旁网关场景保留下联互访进核心统计
-    shared:
-      interface: [br0]            # 下联网卡名（随身 WiFi 填 wlan0，桥接填 br0）
+ebpf:
+  mode: hybrid
+  dns-mode: hijack
+  bypass-rule-set: [CN-IP]        # 国内 IP 直连不进核心
+  bypass-private-address: false   # 旁网关场景保留下联互访进核心统计
+  shared:
+    interface: [br0]              # 下联网卡名（随身 WiFi 填 wlan0，桥接填 br0）
 
 tun:
   enable: false                   # 纯 eBPF 模式下关闭 TUN

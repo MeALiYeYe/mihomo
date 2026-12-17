@@ -434,10 +434,25 @@ func normalizeLocalDataPlane(options LC.EBPFLocal) (string, string, error) {
 }
 
 func normalizeModeWithEnabled(mode string, localEnabled, sharedEnabled *bool) (string, bool, bool, error) {
-	if localEnabled != nil || sharedEnabled != nil {
-		if mode != "" {
-			return "", false, false, E.New("mode cannot be combined with local.enable or shared.enable")
+	if mode != "" {
+		// `mode` is the authoritative selector. An explicit local.enable or
+		// shared.enable is still accepted alongside it -- configs often spell
+		// out both for readability -- but it must agree. A missing enable
+		// inherits from mode, so `mode: hybrid` with only local.enable: true
+		// still runs both roles.
+		selectedMode, local, shared, err := normalizeMode(mode)
+		if err != nil {
+			return "", false, false, err
 		}
+		if localEnabled != nil && *localEnabled != local {
+			return "", false, false, E.New("local.enable disagrees with mode: ", mode)
+		}
+		if sharedEnabled != nil && *sharedEnabled != shared {
+			return "", false, false, E.New("shared.enable disagrees with mode: ", mode)
+		}
+		return selectedMode, local, shared, nil
+	}
+	if localEnabled != nil || sharedEnabled != nil {
 		local := localEnabled != nil && *localEnabled
 		shared := sharedEnabled != nil && *sharedEnabled
 		if !local && !shared {
@@ -452,14 +467,5 @@ func normalizeModeWithEnabled(mode string, localEnabled, sharedEnabled *bool) (s
 			return ebpfModeShared, false, true, nil
 		}
 	}
-	switch mode {
-	case "", ebpfModeLocal:
-		return ebpfModeLocal, true, false, nil
-	case ebpfModeShared:
-		return ebpfModeShared, false, true, nil
-	case ebpfModeHybrid:
-		return ebpfModeHybrid, true, true, nil
-	default:
-		return "", false, false, E.New("unknown eBPF mode: ", mode)
-	}
+	return normalizeMode("")
 }

@@ -74,78 +74,102 @@ See [validation results](ebpf-validation.md) for the tested kernels and limits.
 
 ## Configuration
 
-Add an `ebpf` listener to the `listeners` section. `mode` selects which roles
-run; each role then carries its own policy block:
+Like `tun`, the eBPF transparent inbound is configured with a top-level `ebpf`
+section. `enable` is the section-wide on/off switch (the same role `tun.enable`
+plays): set it to `false` to keep the configuration but create no inbound at
+all. `mode` then selects which roles run, and each role carries its own policy
+block:
 
 ```yaml
-listeners:
-  - name: ebpf-inbound
-    type: ebpf
-    mode: hybrid              # local | shared | hybrid, default local
-    network: [tcp, udp]
-    udp-timeout: 300          # seconds
-    tc-priority: 1            # lower priorities run first; TCX or clsact
-    bypass-rule-set: []       # rule providers (behavior: ipcidr) bypassed by every role
-    bypass-tun-direct: true   # see "Coexisting with TUN"
-    fakeip-icmp: off          # off (default) | reply, see "FakeIP"
-    local:
-      data-plane: cgroup      # cgroup (default) | tc
-      cgroup-path: ""         # cgroup v2 directory, empty = auto-detect (cgroup only)
-      dns-mode: hijack        # hijack (default) | respect_policy | off
-      ipv6: true
-      bypass-private-address: true
-      bypass-rule-set: []     # bypassed by the local role only, on top of the list above
-      bypass-exclude: []      # CIDRs forced through interception, e.g. [100.64.0.0/10]
-      include-uid: []
-      include-uid-range: []   # "start:end"
-      exclude-uid: []
-      exclude-uid-range: []
-      include-android-user: []  # Android only
-      include-package: []       # Android only
-      exclude-package: []       # Android only
-      bypass-port: []
-      bypass-port-range: []   # "start:end"
-    shared:
-      data-plane: packet_rewrite  # packet_rewrite (default) | socket_assign
-      dns-mode: hijack
-      interface: [br0]        # downstream interfaces, required when shared runs
-      allow-default-upstream: false # keep a single-armed interface (default upstream AND downstream) attached
-      ipv6: true
-      bypass-private-address: true
-      bypass-rule-set: []     # bypassed by the shared role only, on top of the list above
-      bypass-exclude: []      # independent of local exclusions and DNS fake-IP ranges
-      include-source-cidr: []
-      exclude-source-cidr: []
-      include-mac-address: []
-      exclude-mac-address: []
-      bypass-port: []
-      bypass-port-range: []
+ebpf:
+  enable: true              # section-wide switch, default true; false creates no inbound
+  mode: hybrid              # local | shared | hybrid, default local
+  network: [tcp, udp]
+  udp-timeout: 300          # seconds
+  tc-priority: 1            # lower priorities run first; TCX or clsact
+  bypass-rule-set: []       # rule providers (behavior: ipcidr) bypassed by every role
+  bypass-tun-direct: true   # see "Coexisting with TUN"
+  fakeip-icmp: off          # off (default) | reply, see "FakeIP"
+  local:
+    data-plane: cgroup      # cgroup (default) | tc
+    cgroup-path: ""         # cgroup v2 directory, empty = auto-detect (cgroup only)
+    dns-mode: hijack        # hijack (default) | respect_policy | off
+    ipv6: true
+    bypass-private-address: true
+    bypass-rule-set: []     # bypassed by the local role only, on top of the list above
+    bypass-exclude: []      # CIDRs forced through interception, e.g. [100.64.0.0/10]
+    include-uid: []
+    include-uid-range: []   # "start:end"
+    exclude-uid: []
+    exclude-uid-range: []
+    include-android-user: []  # Android only
+    include-package: []       # Android only
+    exclude-package: []       # Android only
+    bypass-port: []
+    bypass-port-range: []   # "start:end"
+  shared:
+    data-plane: packet_rewrite  # packet_rewrite (default) | socket_assign
+    dns-mode: hijack
+    interface: [br0]        # downstream interfaces, required when shared runs
+    allow-default-upstream: false # keep a single-armed interface (default upstream AND downstream) attached
+    ipv6: true
+    bypass-private-address: true
+    bypass-rule-set: []     # bypassed by the shared role only, on top of the list above
+    bypass-exclude: []      # independent of local exclusions and DNS fake-IP ranges
+    include-source-cidr: []
+    exclude-source-cidr: []
+    include-mac-address: []
+    exclude-mac-address: []
+    bypass-port: []
+    bypass-port-range: []
 ```
 
-The same listener can also be written the way sing-box and the upstream eBPF
+The same section can also be written the way sing-box and the upstream eBPF
 listener spell it, with per-role switches and rule sets and no `mode`:
 
 ```yaml
+ebpf:
+  enable: true      # section-wide switch; false disables the whole inbound
+  local:
+    enable: true
+    bypass-rule-set: [geoip-cn]
+  shared:
+    enable: true
+    interface: [wlan0]
+```
+
+The top-level `enable` and the per-role `local.enable` / `shared.enable` are
+switches at different levels: the former turns the entire section on or off
+(no inbound is created when it is `false`), while the latter decide whether
+the local and shared roles run independently.
+
+`mode` may be combined with explicit `local.enable` / `shared.enable` when they
+agree with it; a conflicting boolean is rejected instead of being silently
+ignored. An omitted enable inherits from `mode`.
+
+The legacy listener form is still accepted, but must not be combined with the
+top-level section:
+
+```yaml
 listeners:
   - name: ebpf-inbound
     type: ebpf
-    local:
-      enable: true
-      bypass-rule-set: [geoip-cn]
+    mode: hybrid
     shared:
-      enable: true
-      interface: [wlan0]
+      interface: [br0]
 ```
 
 Field behavior:
 
 - `mode`: `local` intercepts sockets created on this host, `shared` intercepts
   traffic forwarded from the `shared.interface` list, `hybrid` runs both. The
-  explicit `local.enable` / `shared.enable` booleans are accepted instead of
-  `mode`, not together with it: set either, and a role left unset is off; set
-  neither, and only local runs. `local.enabled` / `shared.enabled` is an older
-  spelling of the same key. When a scope is disabled, its settings other than
-  the enablement selector are ignored, including during rule-set updates.
+  explicit `local.enable` / `shared.enable` booleans may be used instead of
+  `mode`: set either, and a role left unset is off; set neither, and only local
+  runs. They may also be written alongside `mode` for readability, as long as
+  they agree with it; a conflicting boolean is rejected. An omitted boolean
+  inherits from `mode`. `local.enabled` / `shared.enabled` is an older spelling
+  of the same key. When a scope is disabled, its settings other than the
+  enablement selector are ignored, including during rule-set updates.
 - `network`: `tcp`, `udp`, or both. Defaults to both when omitted.
 - `udp-timeout`: UDP session timeout in seconds. Defaults to 300, floor 5.
 - `tc-priority`: priority of the TC programs; smaller numbers run first.
@@ -480,10 +504,12 @@ under global mode, and the DNS middleware still answers a bypassed destination
 with its real address rather than a fake one in every mode. What the gate buys is
 that a flow arriving through TUN is routed by the mode the user selected.
 
-Several eBPF inbounds can run at once -- the listener parser only rejects
-duplicate names -- so the published state is a union keyed by publishing
-inbound, and `bypass-tun-direct` stays per inbound: only the prefixes of the
-inbounds that asked for it are connected directly. Closing one inbound removes
+Several eBPF inbounds can run at once when declared through the legacy
+`listeners` form (the parser only rejects duplicate names); the top-level
+`ebpf:` section describes a single inbound and cannot be combined with that
+form. The published state is a union keyed by publishing inbound, and
+`bypass-tun-direct` stays per inbound: only the prefixes of the inbounds that
+asked for it are connected directly. Closing one inbound removes
 only its own contribution, which matters because an inbound whose start fails
 closes itself.
 

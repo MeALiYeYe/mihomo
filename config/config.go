@@ -468,17 +468,24 @@ type RawConfig struct {
 	Rule          []string                  `yaml:"rules" json:"rule"`
 	SubRules      map[string][]string       `yaml:"sub-rules" json:"sub-rules"`
 	Listeners     []map[string]any          `yaml:"listeners" json:"listeners"`
-	Hosts         map[string]any            `yaml:"hosts" json:"hosts"`
-	DNS           RawDNS                    `yaml:"dns" json:"dns"`
-	NTP           RawNTP                    `yaml:"ntp" json:"ntp"`
-	Tun           RawTun                    `yaml:"tun" json:"tun"`
-	TuicServer    RawTuicServer             `yaml:"tuic-server" json:"tuic-server"`
-	IPTables      RawIPTables               `yaml:"iptables" json:"iptables"`
-	Experimental  RawExperimental           `yaml:"experimental" json:"experimental"`
-	Profile       RawProfile                `yaml:"profile" json:"profile"`
-	GeoXUrl       RawGeoXUrl                `yaml:"geox-url" json:"geox-url"`
-	Sniffer       RawSniffer                `yaml:"sniffer" json:"sniffer"`
-	TLS           RawTLS                    `yaml:"tls" json:"tls"`
+	// EBPF is the top-level spelling of the eBPF transparent inbound, like Tun.
+	// It is an untyped map on purpose: the listener decoder already owns the
+	// option schema (including its defaults and weak typing), and duplicating
+	// that schema here would let the two spellings drift apart. A nil map means
+	// the section is absent; a present map means the inbound is enabled unless
+	// it explicitly sets enable: false.
+	EBPF         map[string]any  `yaml:"ebpf" json:"ebpf"`
+	Hosts        map[string]any  `yaml:"hosts" json:"hosts"`
+	DNS          RawDNS          `yaml:"dns" json:"dns"`
+	NTP          RawNTP          `yaml:"ntp" json:"ntp"`
+	Tun          RawTun          `yaml:"tun" json:"tun"`
+	TuicServer   RawTuicServer   `yaml:"tuic-server" json:"tuic-server"`
+	IPTables     RawIPTables     `yaml:"iptables" json:"iptables"`
+	Experimental RawExperimental `yaml:"experimental" json:"experimental"`
+	Profile      RawProfile      `yaml:"profile" json:"profile"`
+	GeoXUrl      RawGeoXUrl      `yaml:"geox-url" json:"geox-url"`
+	Sniffer      RawSniffer      `yaml:"sniffer" json:"sniffer"`
+	TLS          RawTLS          `yaml:"tls" json:"tls"`
 
 	ClashForAndroid RawClashForAndroid `yaml:"clash-for-android" json:"clash-for-android"`
 }
@@ -1021,6 +1028,38 @@ func parseProxies(cfg *RawConfig) (proxies map[string]C.Proxy, providersMap map[
 
 func parseListeners(cfg *RawConfig) (listeners map[string]C.InboundListener, err error) {
 	listeners = make(map[string]C.InboundListener)
+
+	// The top-level `ebpf:` section is the preferred spelling. Feed it through
+	// the exact same listener decoder as `listeners: - type: ebpf`, so both
+	// forms accept the same keys and produce the same running inbound.
+	if cfg.EBPF != nil && ebpfSectionEnabled(cfg.EBPF) {
+		for _, mapping := range cfg.Listeners {
+			if typ, _ := mapping["type"].(string); typ == "ebpf" {
+				return nil, errors.New("use either the top-level ebpf section or a listeners entry with type: ebpf, not both")
+			}
+		}
+
+		mapping := make(map[string]any, len(cfg.EBPF)+2)
+		for key, value := range cfg.EBPF {
+			// `enable` is a section-level switch consumed above, not an eBPF
+			// listener option; do not forward it to the listener decoder.
+			if key == "enable" {
+				continue
+			}
+			mapping[key] = value
+		}
+		mapping["type"] = "ebpf"
+		if name, ok := mapping["name"].(string); !ok || name == "" {
+			mapping["name"] = "ebpf"
+		}
+
+		inboundListener, err := listener.ParseListener(mapping)
+		if err != nil {
+			return nil, fmt.Errorf("ebpf section: %w", err)
+		}
+		listeners[inboundListener.Name()] = inboundListener
+	}
+
 	for index, mapping := range cfg.Listeners {
 		inboundListener, err := listener.ParseListener(mapping)
 		if err != nil {
@@ -1036,6 +1075,27 @@ func parseListeners(cfg *RawConfig) (listeners map[string]C.InboundListener, err
 
 	}
 	return
+}
+
+// ebpfSectionEnabled lets a top-level `ebpf: { enable: false }` disable the
+// inbound without having to delete the whole section, the way an operator
+// would toggle a TUN section. Every other value means enabled: the section's
+// presence is the opt-in, and mode/local.enable/shared.enable decide the roles.
+func ebpfSectionEnabled(mapping map[string]any) bool {
+	value, exist := mapping["enable"]
+	if !exist || value == nil {
+		return true
+	}
+	switch v := value.(type) {
+	case bool:
+		return v
+	case string:
+		return v != "false" && v != "0"
+	case int:
+		return v != 0
+	default:
+		return true
+	}
 }
 
 func parseRuleProviders(cfg *RawConfig) (ruleProviders map[string]P.RuleProvider, err error) {

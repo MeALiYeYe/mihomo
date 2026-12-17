@@ -84,6 +84,39 @@ func TestEnablementSharedEnabledField(t *testing.T) {
 	}
 }
 
+func TestModeWithMatchingEnableFlags(t *testing.T) {
+	cases := []struct {
+		mode   string
+		local  *bool
+		shared *bool
+	}{
+		{"hybrid", boolPtr(true), boolPtr(true)},
+		{"local", boolPtr(true), nil},
+		{"shared", nil, boolPtr(true)},
+	}
+	for _, tc := range cases {
+		selected, local, shared, err := normalizeModeWithEnabled(tc.mode, tc.local, tc.shared)
+		if err != nil {
+			t.Fatalf("mode=%q: %v", tc.mode, err)
+		}
+		if selected != tc.mode || !local != (tc.mode == "shared") || !shared != (tc.mode == "local") {
+			t.Fatalf("mode=%q -> (%q, %v, %v)", tc.mode, selected, local, shared)
+		}
+	}
+}
+
+func TestModeWithConflictingEnableFlag(t *testing.T) {
+	if _, _, _, err := normalizeModeWithEnabled("hybrid", boolPtr(true), boolPtr(false)); err == nil {
+		t.Fatal("shared.enable: false accepted with mode: hybrid")
+	}
+	if _, _, _, err := normalizeModeWithEnabled("local", boolPtr(false), nil); err == nil {
+		t.Fatal("local.enable: false accepted with mode: local")
+	}
+	if _, _, _, err := normalizeModeWithEnabled("shared", nil, boolPtr(false)); err == nil {
+		t.Fatal("shared.enable: false accepted with mode: shared")
+	}
+}
+
 func TestValidateSharedDisabledNoConfig(t *testing.T) {
 	// mode=local with empty shared block should NOT error
 	var shared LC.EBPFShared
