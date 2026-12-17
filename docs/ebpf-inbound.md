@@ -75,11 +75,14 @@ See [validation results](ebpf-validation.md) for the tested kernels and limits.
 ## Configuration
 
 Like `tun`, the eBPF transparent inbound is configured with a top-level `ebpf`
-section. `mode` selects which roles run; each role then carries its own policy
+section. `enable` is the section-wide on/off switch (the same role `tun.enable`
+plays): set it to `false` to keep the configuration but create no inbound at
+all. `mode` then selects which roles run, and each role carries its own policy
 block:
 
 ```yaml
 ebpf:
+  enable: true              # section-wide switch, default true; false creates no inbound
   mode: hybrid              # local | shared | hybrid, default local
   network: [tcp, udp]
   udp-timeout: 300          # seconds
@@ -126,6 +129,7 @@ listener spell it, with per-role switches and rule sets and no `mode`:
 
 ```yaml
 ebpf:
+  enable: true      # section-wide switch; false disables the whole inbound
   local:
     enable: true
     bypass-rule-set: [geoip-cn]
@@ -133,6 +137,11 @@ ebpf:
     enable: true
     interface: [wlan0]
 ```
+
+The top-level `enable` and the per-role `local.enable` / `shared.enable` are
+switches at different levels: the former turns the entire section on or off
+(no inbound is created when it is `false`), while the latter decide whether
+the local and shared roles run independently.
 
 `mode` may be combined with explicit `local.enable` / `shared.enable` when they
 agree with it; a conflicting boolean is rejected instead of being silently

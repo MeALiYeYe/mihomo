@@ -1041,6 +1041,11 @@ func parseListeners(cfg *RawConfig) (listeners map[string]C.InboundListener, err
 
 		mapping := make(map[string]any, len(cfg.EBPF)+2)
 		for key, value := range cfg.EBPF {
+			// `enable` is a section-level switch consumed above, not an eBPF
+			// listener option; do not forward it to the listener decoder.
+			if key == "enable" {
+				continue
+			}
 			mapping[key] = value
 		}
 		mapping["type"] = "ebpf"

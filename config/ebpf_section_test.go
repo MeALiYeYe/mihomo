@@ -126,6 +126,45 @@ ebpf:
 	}
 }
 
+func TestTopLevelEBPFSectionExplicitlyEnabled(t *testing.T) {
+	raw, err := UnmarshalRawConfig([]byte(`
+ebpf:
+  enable: true
+  mode: local
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	listeners, err := parseListeners(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listeners) != 1 {
+		t.Fatalf("enabled section produced %d listeners, want 1", len(listeners))
+	}
+	if _, ok := listeners["ebpf"]; !ok {
+		t.Fatalf("missing listener named ebpf: %v", listeners)
+	}
+}
+
+func TestTopLevelEBPFSectionEnableStringFalse(t *testing.T) {
+	raw, err := UnmarshalRawConfig([]byte(`
+ebpf:
+  enable: "false"
+  mode: local
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	listeners, err := parseListeners(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listeners) != 0 {
+		t.Fatalf("string enable: false still produced listeners: %v", listeners)
+	}
+}
+
 func TestTopLevelEBPFSectionHonoursCustomName(t *testing.T) {
 	raw, err := UnmarshalRawConfig([]byte(`
 ebpf:

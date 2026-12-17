@@ -36,6 +36,7 @@
 ```yaml
 # 方式 A：mihomo 原生写法
 ebpf:
+  enable: true                # 启用/停用整个 eBPF 入站（与 tun.enable 一致）
   mode: hybrid                # local: 仅本机; shared: 仅下联; hybrid: 二者均接管
   dns-mode: hijack            # 劫持 53 端口 DNS 到核心
   shared:
@@ -43,6 +44,7 @@ ebpf:
 
 # 方式 B：sing-box 风格写法（效果相同，二选一）
 ebpf:
+  enable: true                # 设为 false 即可停用整个 eBPF 入站，无需删除配置
   local:
     enable: true
   shared:
@@ -53,6 +55,8 @@ tun:
   enable: false               # 纯 eBPF 环境建议关闭 TUN
 ```
 
+> 顶层 `enable: true/false` 用于启用或停用整个 eBPF 入站，与 `tun.enable` 一致；设为 `false` 时配置被保留但不会创建任何入站。它与角色内的 `local.enable` / `shared.enable`（控制本机 / 下联各自是否接管）是两个不同层级的开关。
+>
 > 旧的 `listeners: - type: ebpf` 写法仍然兼容；但不要与顶层 `ebpf:` 同时使用，否则配置会被拒绝。
 
 #### 国内 IP 内核直接放行
@@ -98,6 +102,7 @@ ebpf:
 
 ```yaml
 ebpf:
+  enable: true                    # 顶层总开关：启用/停用整个 eBPF 入站（默认 true；设为 false 不创建入站）
   # 模式选择：使用 mode: hybrid 或在 local/shared 内设置 enable: true
   # 两者同时出现时，enable 必须与 mode 一致；不一致会明确报错。
   mode: hybrid                      # [local | shared | hybrid]，默认 local
