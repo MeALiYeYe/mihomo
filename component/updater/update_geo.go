@@ -161,6 +161,34 @@ func UpdateGeoSite() (err error) {
 	return nil
 }
 
+func UpdateBundle() (err error) {
+	url := geodata.BundleUrl()
+	if url == "" {
+		return nil
+	}
+	vehicle := resource.NewHTTPVehicle(url, C.Path.BundleMRS(), "", nil, defaultHttpTimeout, 0)
+	var oldHash utils.HashType
+	if buf, err := os.ReadFile(vehicle.Path()); err == nil {
+		oldHash = utils.MakeHash(buf)
+	}
+	data, hash, err := vehicle.Read(context.Background(), oldHash)
+	if err != nil {
+		return fmt.Errorf("can't download BundleMRS.7z: %w", err)
+	}
+	if oldHash.Equal(hash) { // same hash, ignored
+		return nil
+	}
+	if len(data) == 0 {
+		return fmt.Errorf("can't download BundleMRS.7z: no data")
+	}
+
+	geodata.BundleEnable()
+	if err = vehicle.Write(data); err != nil {
+		return fmt.Errorf("can't save BundleMRS.7z: %w", err)
+	}
+	return nil
+}
+
 func updateGeoDatabases() error {
 	defer runtime.GC()
 
@@ -180,6 +208,10 @@ func updateGeoDatabases() error {
 
 	if geodata.GeoSiteEnable() {
 		b.Go(UpdateGeoSite)
+	}
+
+	if geodata.BundleUrl() != "" {
+		b.Go(UpdateBundle)
 	}
 
 	return b.Wait()
@@ -212,6 +244,7 @@ func getUpdateTime() (time time.Time, err error) {
 		C.Path.MMDB(),
 		C.Path.ASN(),
 		C.Path.GeoSite(),
+		C.Path.BundleMRS(),
 	}
 
 	for _, file := range filesToCheck {

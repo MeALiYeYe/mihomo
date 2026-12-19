@@ -167,6 +167,7 @@ func GetGeneral() *config.General {
 			Mmdb:    geodata.MmdbUrl(),
 			ASN:     geodata.ASNUrl(),
 			GeoSite: geodata.GeoSiteUrl(),
+			Bundle:  geodata.BundleUrl(),
 		},
 		GeoAutoUpdate:      updater.GeoAutoUpdate(),
 		GeoUpdateInterval:  updater.GeoUpdateInterval(),
@@ -469,6 +470,15 @@ func updateGeneral(general *config.General, logging bool) {
 	geodata.SetGeoSiteUrl(general.GeoXUrl.GeoSite)
 	geodata.SetMmdbUrl(general.GeoXUrl.Mmdb)
 	geodata.SetASNUrl(general.GeoXUrl.ASN)
+	geodata.SetBundleUrl(general.GeoXUrl.Bundle)
+	// BundleMRS.7z is read lazily by path-in-bundle rule providers, so make sure
+	// it is present before those providers are loaded. An explicitly empty URL
+	// disables the download for users who don't need bundle rule providers.
+	if general.GeoXUrl.Bundle != "" {
+		if err := geodata.InitBundle(); err != nil {
+			log.Warnln("[GEO] %s", err.Error())
+		}
+	}
 	lightgbm.SetLgbmUrl(general.LgbmUrl)
 	lightgbm.InitCollector(general.SmartCollectorSize)
 	mihomoHttp.SetUA(general.GlobalUA)

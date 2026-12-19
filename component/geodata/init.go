@@ -25,15 +25,18 @@ var (
 	initGeoSiteMutex sync.Mutex
 	initGeoIPMutex   sync.Mutex
 	initASNMutex     sync.Mutex
+	initBundleMutex  sync.Mutex
 
 	geoIpEnable   atomic.Bool
 	geoSiteEnable atomic.Bool
 	asnEnable     atomic.Bool
+	bundleEnable  atomic.Bool
 
 	geoIpUrl   string
 	mmdbUrl    string
 	geoSiteUrl string
 	asnUrl     string
+	bundleUrl  string
 )
 
 func GeoIpUrl() string {
@@ -66,6 +69,14 @@ func ASNUrl() string {
 
 func SetASNUrl(url string) {
 	asnUrl = url
+}
+
+func BundleUrl() string {
+	return bundleUrl
+}
+
+func SetBundleUrl(url string) {
+	bundleUrl = url
 }
 
 func downloadToPath(url string, path string) (err error) {
@@ -192,6 +203,26 @@ func InitASN() error {
 	return nil
 }
 
+// InitBundle ensures BundleMRS.7z exists in the home dir.
+// The archive itself is verified lazily when a path-in-bundle rule reads it,
+// so here we only download it when missing (mirrors the other geo databases).
+func InitBundle() error {
+	bundleEnable.Store(true)
+	initBundleMutex.Lock()
+	defer initBundleMutex.Unlock()
+	if _, err := os.Stat(C.Path.BundleMRS()); os.IsNotExist(err) {
+		if BundleUrl() == "" {
+			return fmt.Errorf("can't download BundleMRS.7z: empty geox-url.bundle")
+		}
+		log.Infoln("Can't find BundleMRS.7z, start download")
+		if err := downloadToPath(BundleUrl(), C.Path.BundleMRS()); err != nil {
+			return fmt.Errorf("can't download BundleMRS.7z: %s", err.Error())
+		}
+		log.Infoln("Download BundleMRS.7z finish")
+	}
+	return nil
+}
+
 func GeoIpEnable() bool {
 	return geoIpEnable.Load()
 }
@@ -202,4 +233,8 @@ func GeoSiteEnable() bool {
 
 func ASNEnable() bool {
 	return asnEnable.Load()
+}
+
+func BundleEnable() bool {
+	return bundleEnable.Load()
 }

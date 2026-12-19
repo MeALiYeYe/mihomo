@@ -101,6 +101,7 @@ type GeoXUrl struct {
 	Mmdb    string `json:"mmdb"`
 	ASN     string `json:"asn"`
 	GeoSite string `json:"geo-site"`
+	Bundle  string `json:"bundle"`
 }
 
 // Controller config
@@ -379,6 +380,7 @@ type RawGeoXUrl struct {
 	Mmdb    string `yaml:"mmdb" json:"mmdb"`
 	ASN     string `yaml:"asn" json:"asn"`
 	GeoSite string `yaml:"geosite" json:"geosite"`
+	Bundle  string `yaml:"bundle" json:"bundle"`
 }
 
 type RawSniffer struct {
@@ -609,6 +611,7 @@ func DefaultRawConfig() *RawConfig {
 			ASN:     "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/GeoLite2-ASN.mmdb",
 			GeoIp:   "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.dat",
 			GeoSite: "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat",
+			Bundle:  "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/BundleMRS.7z",
 		},
 		Sniffer: RawSniffer{
 			Enable:          false,
@@ -813,6 +816,7 @@ func parseGeneral(cfg *RawConfig) (*General, error) {
 			Mmdb:    cfg.GeoXUrl.Mmdb,
 			ASN:     cfg.GeoXUrl.ASN,
 			GeoSite: cfg.GeoXUrl.GeoSite,
+			Bundle:  cfg.GeoXUrl.Bundle,
 		},
 		GeoAutoUpdate:      cfg.GeoAutoUpdate,
 		GeoUpdateInterval:  cfg.GeoUpdateInterval,
